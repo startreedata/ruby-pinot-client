@@ -682,7 +682,7 @@ RSpec.describe Pinot::HttpClient do
     it "does not raise when finish raises on stale-connection eviction during checkout" do
       stale_conn = double("Net::HTTP stale")
       allow(stale_conn).to receive(:finish).and_raise(IOError, "already closed")
-      base_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      base_time = 100.0
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(base_time)
       client.send(:checkin, key, stale_conn)
 
@@ -696,18 +696,20 @@ RSpec.describe Pinot::HttpClient do
       allow(fresh_conn).to receive(:start).and_return(fresh_conn)
       allow(Net::HTTP).to receive(:new).and_return(fresh_conn)
       expect { client.send(:checkout, key, URI.parse("http://localhost:8000")) }.not_to raise_error
+      expect(stale_conn).to have_received(:finish)
     end
 
     it "does not raise when finish raises on stale-connection eviction during reap" do
       conn = double("Net::HTTP stale")
       allow(conn).to receive(:finish).and_raise(IOError, "already closed")
-      base_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      base_time = 100.0
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(base_time)
       client.send(:checkin, key, conn)
 
       expired_time = base_time + Pinot::HttpClient::DEFAULT_KEEP_ALIVE_TIMEOUT
       allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(expired_time)
       expect { client.send(:reap_stale_connections) }.not_to raise_error
+      expect(conn).to have_received(:finish)
     end
 
     it "swallows finish errors when an inner error propagates from with_connection" do
