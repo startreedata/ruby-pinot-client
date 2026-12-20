@@ -249,7 +249,7 @@ module Pinot
         s = s.sub(/\.0\z/, "") if s.end_with?(".0")
         "'#{s}'"
       when Time
-        "'#{value.utc.strftime("%Y-%m-%d %H:%M:%S.") + format("%03d", value.utc.subsec * 1000)}'"
+        "'#{value.getutc.strftime("%Y-%m-%d %H:%M:%S.%L")}'"
       else
         raise "unsupported type: #{value.class}"
       end

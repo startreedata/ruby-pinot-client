@@ -272,9 +272,9 @@ RSpec.describe Pinot::Connection do
       expect(conn.format_arg("hello")).to eq "'hello'"
     end
 
-    it "Time value" do
-      t = Time.new(2022, 1, 1, 12, 0, 0, 0)
-      expect(conn.format_arg(t)).to eq "'2022-01-01 12:00:00.000'"
+    it "formats a frozen Time in UTC without modifying the argument" do
+      t = Time.new(2022, 1, 1, 1, 0, 0.125, "+05:30").freeze
+      expect(conn.format_arg(t)).to eq "'2021-12-31 19:30:00.125'"
     end
 
     it "integer value" do
