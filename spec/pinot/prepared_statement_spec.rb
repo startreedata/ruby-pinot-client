@@ -322,6 +322,19 @@ RSpec.describe Pinot::PreparedStatementImpl do
   describe "concurrent usage" do
     let(:conn) { Pinot::Connection.new(transport: double, broker_selector: double) }
 
+    it "uses the validated bindings even if a later parameter changes during formatting" do
+      stmt = conn.prepare("testTable", "SELECT * FROM testTable WHERE id = ? AND age = ?")
+      stmt.set_int(1, 1)
+      stmt.set_int(2, 20)
+      allow(conn).to receive(:format_arg).and_wrap_original do |original, value|
+        stmt.set_int(2, 30) if value == 1
+        original.call(value)
+      end
+
+      expect(conn).to receive(:execute_sql).with("testTable", "SELECT * FROM testTable WHERE id = 1 AND age = 20", headers: {})
+      stmt.execute
+    end
+
     it "handles concurrent parameter setting without crash" do
       stmt = conn.prepare("testTable", "SELECT * FROM testTable WHERE id = ?")
       done = Queue.new

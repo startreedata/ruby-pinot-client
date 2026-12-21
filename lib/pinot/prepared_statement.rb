@@ -60,15 +60,16 @@ module Pinot
     end
 
     def execute(headers: {})
-      @mutex.synchronize do
+      params = @mutex.synchronize do
         raise PreparedStatementClosedError, "prepared statement is closed" if @closed
 
         @parameters.each_with_index do |p, i|
           raise "parameter at index #{i + 1} is not set" if p.nil?
         end
+        @parameters.dup
       end
       query = begin
-        build_query(@parameters)
+        build_query(params)
       rescue StandardError => e
         raise "failed to build query: #{e.message}"
       end
