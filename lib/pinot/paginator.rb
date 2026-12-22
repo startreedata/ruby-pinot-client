@@ -63,7 +63,7 @@ module Pinot
 
       # Submit the query and get the first page + cursor metadata
       first = submit_cursor
-      return if first.result_table.nil? || first.result_table.rows.empty?
+      return delete if first.result_table.nil? || first.result_table.rows.empty?
 
       yield first
 
