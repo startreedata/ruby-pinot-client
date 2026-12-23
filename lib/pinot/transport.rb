@@ -259,7 +259,7 @@ module Pinot
         broker_response = begin
           BrokerResponse.from_json(resp.body)
         rescue JSON::ParserError => e
-          raise e.message
+          raise TransportError, e.message
         end
 
         if (timeout_ex = broker_response.exceptions.find { |ex| TIMEOUT_ERROR_CODES.include?(ex.error_code) })

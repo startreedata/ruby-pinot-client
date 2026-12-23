@@ -98,12 +98,13 @@ RSpec.describe Pinot::Connection do
       expect { conn.execute_sql("", "select count(*) from t") }.to raise_error(/400/)
     end
 
-    it "raises on non-JSON response with parse error" do
+    it "raises TransportError with the parser message for a non-JSON response" do
       stub_request(:post, "http://localhost:8000/query/sql")
         .to_return(status: 200, body: "ProcessingException", headers: { "Content-Type" => "application/json" })
 
       conn = build_connection
-      expect { conn.execute_sql("", "select count(*) from t") }.to raise_error(/unexpected (token|character)/i)
+      expect { conn.execute_sql("", "select count(*) from t") }
+        .to raise_error(Pinot::TransportError, /unexpected (token|character)/i)
     end
 
     it "propagates TransportError without wrapping" do

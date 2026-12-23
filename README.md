@@ -233,7 +233,7 @@ All errors raised by the client inherit from `Pinot::Error < StandardError`:
 |-------|-------------|
 | `Pinot::BrokerNotFoundError` | No broker available (empty list or all offline) |
 | `Pinot::TableNotFoundError` | Named table not found in broker map |
-| `Pinot::TransportError` | Non-200 HTTP response from broker |
+| `Pinot::TransportError` | Non-200 HTTP response or invalid JSON from an HTTP query |
 | `Pinot::PreparedStatementClosedError` | Operation on a closed prepared statement |
 | `Pinot::ConfigurationError` | Invalid config (bad URL scheme, missing broker source) |
 
