@@ -96,13 +96,17 @@ RSpec.describe Pinot::Paginator do
   # ── Page iteration ────────────────────────────────────────────────────────
 
   describe "#each_page" do
-    it "yields nothing when first page is empty" do
+    it "deletes the cursor without yielding when the first page is empty" do
       stub_request(:post, "http://#{broker}/query/sql?getCursor=true&numRows=2")
         .to_return(status: 200, body: cursor_response(rows: [], num_rows_result_set: 0))
+
+      delete_stub = stub_request(:delete, "http://#{broker}/responseStore/#{request_id}")
+                      .to_return(status: 200, body: "")
 
       pages = []
       build_paginator.each_page { |p| pages << p }
       expect(pages).to be_empty
+      expect(delete_stub).to have_been_requested.once
     end
 
     it "yields one page when all rows fit in the first response" do

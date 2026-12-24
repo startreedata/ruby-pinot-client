@@ -98,12 +98,13 @@ RSpec.describe Pinot::Connection do
       expect { conn.execute_sql("", "select count(*) from t") }.to raise_error(/400/)
     end
 
-    it "raises on non-JSON response with parse error" do
+    it "raises TransportError with the parser message for a non-JSON response" do
       stub_request(:post, "http://localhost:8000/query/sql")
         .to_return(status: 200, body: "ProcessingException", headers: { "Content-Type" => "application/json" })
 
       conn = build_connection
-      expect { conn.execute_sql("", "select count(*) from t") }.to raise_error(/unexpected (token|character)/i)
+      expect { conn.execute_sql("", "select count(*) from t") }
+        .to raise_error(Pinot::TransportError, /unexpected (token|character)/i)
     end
 
     it "propagates TransportError without wrapping" do
@@ -272,9 +273,9 @@ RSpec.describe Pinot::Connection do
       expect(conn.format_arg("hello")).to eq "'hello'"
     end
 
-    it "Time value" do
-      t = Time.new(2022, 1, 1, 12, 0, 0, 0)
-      expect(conn.format_arg(t)).to eq "'2022-01-01 12:00:00.000'"
+    it "formats a frozen Time in UTC without modifying the argument" do
+      t = Time.new(2022, 1, 1, 1, 0, 0.125, "+05:30").freeze
+      expect(conn.format_arg(t)).to eq "'2021-12-31 19:30:00.125'"
     end
 
     it "integer value" do
