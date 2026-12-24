@@ -902,12 +902,10 @@ RSpec.describe Pinot::JsonHttpTransport, "build_query_options precedence" do
     '{"resultTable":{"dataSchema":{"columnDataTypes":["LONG"],"columnNames":["cnt"]},"rows":[[1]]},"exceptions":[],"numServersQueried":1,"numServersResponded":1,"timeUsedMs":1}'
   end
 
-  it "request.query_timeout_ms takes precedence and appears last in queryOptions when both transport timeout_ms and request.query_timeout_ms are set" do
+  it "sends only the request timeout when it overrides the transport default" do
     stub_request(:post, "http://localhost:8000/query/sql")
       .with do |r|
-        opts = JSON.parse(r.body)["queryOptions"].to_s
-        # Both values may appear — the request's value must be present
-        opts.include?("timeoutMs=7777")
+        JSON.parse(r.body)["queryOptions"].split(";").grep(/\AtimeoutMs=/) == ["timeoutMs=7777"]
       end
       .to_return(status: 200, body: sql_response)
 

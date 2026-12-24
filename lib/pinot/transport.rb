@@ -306,8 +306,11 @@ module Pinot
       if request.query_format == "sql"
         parts << "groupByMode=sql;responseFormat=sql"
         parts << "useMultistageEngine=true" if request.use_multistage_engine
-        parts << "timeoutMs=#{@timeout_ms}" if @timeout_ms && @timeout_ms > 0
-        parts << "timeoutMs=#{request.query_timeout_ms}" if request.query_timeout_ms
+        if request.query_timeout_ms
+          parts << "timeoutMs=#{request.query_timeout_ms}"
+        elsif @timeout_ms && @timeout_ms > 0
+          parts << "timeoutMs=#{@timeout_ms}"
+        end
       end
       parts.join(";")
     end
