@@ -181,6 +181,26 @@ RSpec.describe "Circuit breaker integration via Connection" do
     expect(registry).to be_a(Pinot::CircuitBreakerRegistry)
   end
 
+  it "counts wrapped read and write timeouts but ignores HTTP 408" do
+    stub_request(:post, "http://localhost:8000/query/sql")
+      .to_return(status: 408, body: "")
+      .then.to_raise(Net::ReadTimeout)
+      .then.to_raise(Net::WriteTimeout)
+
+    config = Pinot::ClientConfig.new(
+      broker_list: ["localhost:8000"],
+      circuit_breaker_enabled: true,
+      circuit_breaker_threshold: 2
+    )
+    conn = Pinot.from_config(config)
+
+    3.times do
+      expect { conn.execute_sql("t", "select 1") }.to raise_error(Pinot::QueryTimeoutError)
+    end
+    expect { conn.execute_sql("t", "select 1") }
+      .to raise_error(Pinot::CircuitBreaker::BrokerCircuitOpenError)
+  end
+
   it "raises BrokerCircuitOpenError after threshold failures" do
     stub_request(:post, "http://localhost:8000/query/sql")
       .to_return(status: 503, body: "unavailable")

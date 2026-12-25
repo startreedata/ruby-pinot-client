@@ -55,6 +55,10 @@ module Pinot
         result = yield
         @mutex.synchronize { on_success }
         result
+      rescue QueryTimeoutError => e
+        # The HTTP transport wraps network timeouts after retries. Broker query deadlines don't count.
+        @mutex.synchronize { on_failure } if e.cause.is_a?(Net::ReadTimeout) || e.cause.is_a?(Net::WriteTimeout)
+        raise
       rescue BrokerUnavailableError, Errno::ECONNRESET, Errno::ECONNREFUSED,
              Errno::ETIMEDOUT, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout
         @mutex.synchronize { on_failure }
