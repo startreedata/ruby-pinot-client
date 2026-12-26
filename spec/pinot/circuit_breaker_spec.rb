@@ -64,22 +64,30 @@ RSpec.describe Pinot::CircuitBreaker do
   end
 
   describe "HALF_OPEN state" do
-    before do
-      cause_failure(3)
-      sleep 1.05
-    end
+    let(:breaker) { described_class.new(failure_threshold: 3, open_timeout: 0) }
 
-    it "transitions to HALF_OPEN after open_timeout" do
-      begin
-        breaker.call("broker") { "probe" }
-      rescue StandardError
-        nil
+    it "allows only one recovery probe even if an older request finishes" do
+      slow = Fiber.new { breaker.call("broker") { Fiber.yield } }
+      slow.resume
+      cause_failure(3)
+
+      breaker.call("broker") do
+        slow.resume
+        expect(breaker.state).to eq :half_open
+        expect { breaker.call("broker") { "second probe" } }.to raise_error(Pinot::CircuitBreaker::BrokerCircuitOpenError)
       end
-      # After open_timeout we allowed the probe through; success closes it
       expect(breaker.state).to eq :closed
     end
 
+    it "releases the probe after a query deadline without counting a network failure" do
+      cause_failure(3)
+      expect { breaker.call("broker") { raise Pinot::QueryTimeoutError } }.to raise_error(Pinot::QueryTimeoutError)
+      expect(breaker.failure_count).to eq 3
+      expect(breaker.call("broker") { "retry" }).to eq "retry"
+    end
+
     it "re-opens on probe failure" do
+      cause_failure(3)
       begin
         breaker.call("broker") { raise Pinot::BrokerUnavailableError, "still down" }
       rescue Pinot::BrokerUnavailableError
