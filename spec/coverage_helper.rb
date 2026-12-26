@@ -34,15 +34,15 @@ at_exit do
 
   covered = counts.count(&:positive?)
   percent = 100.0 * covered / counts.size
-  summary = format("Line coverage: %d / %d (%.2f%%)", covered, counts.size, percent)
-  puts summary
+  summary = "Line coverage: #{covered} / #{counts.size} (#{percent.truncate(2)}%)"
+  RSpec.configuration.output_stream.puts summary
 
   File.open(File.join(output, "index.html"), "w") do |html|
     html.puts "<!doctype html><meta charset='utf-8'><title>Pinot coverage</title><h1>#{summary}</h1>"
     coverage.each do |file, lines|
       html.puts "<details><summary>#{ERB::Util.html_escape(file)} (#{lines.count(0)} missed)</summary><pre>"
       File.foreach(File.join(root, file)).with_index do |source, i|
-        row = format("%4d %6s  %s", i + 1, lines[i], ERB::Util.html_escape(source.chomp))
+        row = format("%<number>4d %<hits>6s  %<source>s", number: i + 1, hits: lines[i], source: ERB::Util.html_escape(source.chomp))
         html.puts lines[i] == 0 ? "<mark>#{row}</mark>" : row
       end
       html.puts "</pre></details>"
