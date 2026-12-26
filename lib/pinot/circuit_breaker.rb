@@ -24,8 +24,8 @@ module Pinot
   # == Error class
   #
   #   Pinot::CircuitBreaker::BrokerCircuitOpenError
-  #     — raised when the circuit is OPEN; inherits from BrokerNotFoundError
-  #       so callers that already rescue BrokerNotFoundError get it for free.
+  #     — raised while the circuit is open or a recovery probe is in progress.
+  #       Inherits from BrokerNotFoundError.
   #
   # @param failure_threshold [Integer] consecutive failures before opening (default 5)
   # @param open_timeout      [Integer] seconds to wait before probing again (default 30)
@@ -46,23 +46,30 @@ module Pinot
       @state             = CLOSED
       @failure_count     = 0
       @opened_at         = nil
+      @generation        = 0
     end
 
     # Call the block; record success/failure and enforce open-circuit rejection.
     def call(_broker_address)
-      @mutex.synchronize { check_state! }
+      generation = @mutex.synchronize do
+        check_state!
+        @generation
+      end
       begin
         result = yield
-        @mutex.synchronize { on_success }
+        outcome = :success
         result
       rescue QueryTimeoutError => e
         # The HTTP transport wraps network timeouts after retries. Broker query deadlines don't count.
-        @mutex.synchronize { on_failure } if e.cause.is_a?(Net::ReadTimeout) || e.cause.is_a?(Net::WriteTimeout)
+        outcome = :failure if e.cause.is_a?(Net::ReadTimeout) || e.cause.is_a?(Net::WriteTimeout)
         raise
       rescue BrokerUnavailableError, Errno::ECONNRESET, Errno::ECONNREFUSED,
              Errno::ETIMEDOUT, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout
-        @mutex.synchronize { on_failure }
+        outcome = :failure
         raise
+      ensure
+        # Calls admitted before the circuit opened or was reset cannot decide a later probe.
+        @mutex.synchronize { finish_call(outcome) if generation == @generation }
       end
     end
 
@@ -72,9 +79,8 @@ module Pinot
 
     def reset
       @mutex.synchronize do
-        @state         = CLOSED
-        @failure_count = 0
-        @opened_at     = nil
+        @generation += 1
+        on_success
       end
     end
 
@@ -83,14 +89,23 @@ module Pinot
     def check_state!
       return if @state == CLOSED
 
-      if @state == OPEN
-        if elapsed_since_open >= @open_timeout
-          @state = HALF_OPEN
-        else
-          raise BrokerCircuitOpenError, "circuit open for broker (#{remaining_open_time.ceil}s remaining)"
-        end
+      raise BrokerCircuitOpenError, "broker recovery probe in progress" if @state == HALF_OPEN
+
+      if elapsed_since_open < @open_timeout
+        raise BrokerCircuitOpenError, "circuit open for broker (#{remaining_open_time.ceil}s remaining)"
       end
-      # HALF_OPEN: allow the probe through
+
+      @state = HALF_OPEN
+    end
+
+    def finish_call(outcome)
+      case outcome
+      when :success then on_success
+      when :failure then on_failure
+      else
+        # An inconclusive probe leaves the original timeout expired so another call can try.
+        @state = OPEN if @state == HALF_OPEN
+      end
     end
 
     def on_success
@@ -102,7 +117,8 @@ module Pinot
     def on_failure
       @failure_count += 1
       if @state == HALF_OPEN || @failure_count >= @failure_threshold
-        @state     = OPEN
+        @generation += 1
+        @state = OPEN
         @opened_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
     end
