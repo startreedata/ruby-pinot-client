@@ -85,6 +85,16 @@ RSpec.describe Pinot::Paginator do
       expect(fetch_stub).to have_been_requested
     end
 
+    it "raises TransportError for invalid JSON on cursor submission" do
+      stub_request(:post, "http://#{broker}/query/sql?getCursor=true&numRows=2")
+        .to_return(status: 200, body: "ProcessingException")
+
+      expect { build_paginator.each_page {} }.to raise_error(Pinot::TransportError) do |error|
+        expect(error.cause).to be_a(JSON::ParserError)
+        expect(error.message).to eq(error.cause.message)
+      end
+    end
+
     it "raises TransportError when broker returns non-200 on submit" do
       stub_request(:post, "http://#{broker}/query/sql?getCursor=true&numRows=2")
         .to_return(status: 500, body: "error")
@@ -162,6 +172,16 @@ RSpec.describe Pinot::Paginator do
 
       enum = build_paginator.each_page
       expect(enum).to be_a(Enumerator)
+    end
+
+    it "raises TransportError for invalid JSON on a subsequent page" do
+      stub_request(:post, "http://#{broker}/query/sql?getCursor=true&numRows=2")
+        .to_return(status: 200, body: cursor_response(rows: [[1, "a"], [2, "b"]], num_rows_result_set: 3))
+
+      stub_request(:get, "http://#{broker}/responseStore/#{request_id}/results?offset=2&numRows=2")
+        .to_return(status: 200, body: "ProcessingException")
+
+      expect { build_paginator.each_page {} }.to raise_error(Pinot::TransportError)
     end
 
     it "raises TransportError when a fetch page returns non-200" do

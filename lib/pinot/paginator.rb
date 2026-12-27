@@ -117,7 +117,7 @@ module Pinot
 
       raise TransportError, "cursor submit returned HTTP #{resp.code}" unless resp.code.to_i == 200
 
-      parsed = BrokerResponse.from_json(resp.body)
+      parsed = parse_response(resp.body)
 
       @request_id  = parsed.request_id
       @cursor_base = broker_base_from_response(parsed) || base
@@ -131,7 +131,13 @@ module Pinot
 
       raise TransportError, "cursor fetch returned HTTP #{resp.code}" unless resp.code.to_i == 200
 
-      BrokerResponse.from_json(resp.body)
+      parse_response(resp.body)
+    end
+
+    def parse_response(body)
+      BrokerResponse.from_json(body)
+    rescue JSON::ParserError => e
+      raise TransportError, e.message
     end
 
     def broker_base(address)
