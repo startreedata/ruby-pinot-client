@@ -149,6 +149,25 @@ RSpec.describe Pinot::Paginator do
       expect(pages[1].result_table.row_count).to eq 1
     end
 
+    it "keeps cursor offsets when the caller clears each page" do
+      first = JSON.parse(cursor_response(rows: [[1, "a"], [2, "b"]], num_rows_result_set: 5))
+      first.delete("numRows") # Exercise the first page's row count fallback.
+      stub_request(:post, "http://#{broker}/query/sql?getCursor=true&numRows=2")
+        .to_return(status: 200, body: JSON.generate(first))
+      stub_request(:get, "http://#{broker}/responseStore/#{request_id}/results?offset=2&numRows=2")
+        .to_return(status: 200, body: fetch_response(rows: [[3, "c"], [4, "d"]], offset: 2))
+      stub_request(:get, "http://#{broker}/responseStore/#{request_id}/results?offset=4&numRows=2")
+        .to_return(status: 200, body: fetch_response(rows: [[5, "e"]], offset: 4))
+      stub_request(:delete, "http://#{broker}/responseStore/#{request_id}")
+
+      names = []
+      build_paginator.each_page do |page|
+        names.concat(page.result_table.rows.map(&:last))
+        page.result_table.rows.clear
+      end
+      expect(names).to eq(%w[a b c d e])
+    end
+
     it "stops and DELETEs after the last partial page" do
       stub_request(:post, "http://#{broker}/query/sql?getCursor=true&numRows=2")
         .to_return(status: 200, body: cursor_response(rows: [[1, "a"], [2, "b"]], num_rows_result_set: 3))
