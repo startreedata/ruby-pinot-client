@@ -65,20 +65,20 @@ module Pinot
       first = submit_cursor
       return delete if first.result_table.nil? || first.result_table.rows.empty?
 
-      yield first
-
-      fetched = first.num_rows || first.result_table.rows.size
+      # Capture progress before the caller can modify the page's rows.
+      fetched = first.num_rows || first.result_table.row_count
       total   = first.num_rows_result_set || 0
+      yield first
 
       while fetched < total
         page = fetch_page(fetched)
-        rows = page.result_table&.rows || []
-        break if rows.empty?
+        row_count = page.result_table&.row_count || 0
+        break if row_count.zero?
 
         yield page
 
-        fetched += rows.size
-        break if rows.size < @page_size
+        fetched += row_count
+        break if row_count < @page_size
       end
 
       delete
