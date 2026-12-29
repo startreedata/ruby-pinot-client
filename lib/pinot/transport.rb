@@ -17,6 +17,7 @@ module Pinot
       @max_pool_size = pool_size || DEFAULT_POOL_SIZE
       @keep_alive_timeout = keep_alive_timeout || DEFAULT_KEEP_ALIVE_TIMEOUT
       @pool = {}
+      @pool_closed = false
       @pool_mutex = Mutex.new
       @reaper = start_reaper
     end
@@ -56,6 +57,7 @@ module Pinot
         nil
       end
       @pool_mutex.synchronize do
+        @pool_closed = true
         @pool.each_value do |entries|
           entries.each do |entry|
             entry.http.finish
@@ -90,7 +92,7 @@ module Pinot
     def checkout(key, uri)
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       http = @pool_mutex.synchronize do
-        entries = @pool[key] ||= []
+        entries = @pool[key] || []
         fresh = nil
         while (entry = entries.pop)
           if now - entry.checked_in_at < @keep_alive_timeout
@@ -111,16 +113,20 @@ module Pinot
 
     def checkin(key, http)
       @pool_mutex.synchronize do
+        # A request may finish after close has drained the pool and stopped the reaper.
+        next if @pool_closed
+
         pool_for_key = @pool[key] ||= []
         if pool_for_key.size < @max_pool_size
           pool_for_key.push(PoolEntry.new(http, Process.clock_gettime(Process::CLOCK_MONOTONIC)))
-        else
-          begin
-            http.finish
-          rescue StandardError
-            nil
-          end
+          return
         end
+      end
+
+      begin
+        http.finish
+      rescue StandardError
+        nil
       end
     end
 

@@ -649,6 +649,21 @@ RSpec.describe Pinot::HttpClient do
       expect(pool_size).to eq(0)
     end
 
+    it "finishes a connection returned after close without losing the response" do
+      client = described_class.new
+      response = make_response
+      http = make_fake_http(response)
+      allow(Net::HTTP).to receive(:new).and_return(http)
+      allow(http).to receive(:request) do
+        client.close
+        response
+      end
+
+      expect(client.get(url)).to be(response)
+      expect(http).to have_received(:finish).once
+      expect(client.instance_variable_get(:@pool)).to be_empty
+    end
+
     it "does not raise when reaper.kill raises during close" do
       client = described_class.new
       reaper = instance_double(Thread)
