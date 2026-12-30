@@ -26,6 +26,9 @@ RSpec.describe "Pinot factory methods" do
       stub_request(:get, "http://localhost:9000/v2/brokers/tables?state=ONLINE")
         .to_return(status: 200, body: '{"baseballStats":[{"port":8000,"host":"h1","instanceName":"Broker_h1_8000"}]}')
 
+      allow(Pinot::ControllerBasedBrokerSelector).to receive(:new).and_wrap_original do |create, *args, **kwargs|
+        create.call(*args, **kwargs).tap { |selector| allow(selector).to receive(:start_background_refresh) }
+      end
       conn = Pinot.from_controller("localhost:9000")
       expect(conn).to be_a(Pinot::Connection)
       selector = conn.instance_variable_get(:@broker_selector)
