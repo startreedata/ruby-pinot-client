@@ -10,6 +10,7 @@ RSpec.describe Pinot::ControllerBasedBrokerSelector do
 
       config = Pinot::ControllerConfig.new(controller_address: "localhost:9000")
       sel = described_class.new(config)
+      allow(sel).to receive(:start_background_refresh)
       sel.init
 
       broker = sel.select_broker("baseballStats")
@@ -22,6 +23,7 @@ RSpec.describe Pinot::ControllerBasedBrokerSelector do
 
       config = Pinot::ControllerConfig.new(controller_address: "localhost:9000", update_freq_ms: nil)
       sel = described_class.new(config)
+      allow(sel).to receive(:start_background_refresh)
       sel.init
 
       expect(config.update_freq_ms).to eq 1000
@@ -80,58 +82,59 @@ RSpec.describe Pinot::ControllerBasedBrokerSelector do
   end
 
   describe "background refresh" do
-    it "updates broker data after polling interval" do
-      first = true
-      stub_request(:get, "http://localhost:9000/v2/brokers/tables?state=ONLINE")
-        .to_return do
-          if first
-            first = false
-            { status: 200, body: '{"baseballStats":[{"port":8000,"host":"host1","instanceName":"Broker_host1_8000"}]}' }
-          else
-            { status: 200, body: '{"baseballStats":[{"port":8000,"host":"host2","instanceName":"Broker_host2_8000"}]}' }
-          end
-        end
+    let(:config) { Pinot::ControllerConfig.new(controller_address: "localhost:9000", update_freq_ms: 500) }
+    let(:updated_response) { '{"baseballStats":[{"port":8000,"host":"host2","instanceName":"Broker_host2_8000"}]}' }
 
-      config = Pinot::ControllerConfig.new(controller_address: "localhost:9000", update_freq_ms: 500)
-      sel = described_class.new(config)
-      sel.init
+    # Each sleep marks the end of the previous poll. Release one poll at a time.
+    def with_refresh_worker(selector)
+      intervals = Queue.new
+      ticks = Queue.new
+      worker = nil
+      allow(selector).to receive(:sleep) do |interval|
+        intervals << interval
+        ticks.pop
+      end
+      allow(selector).to receive(:start_background_refresh).and_wrap_original do |start|
+        worker = start.call
+      end
 
-      expect(sel.select_broker("baseballStats")).to eq "host1:8000"
-
-      sleep 0.7
-
-      expect(sel.select_broker("baseballStats")).to eq "host2:8000"
+      selector.init
+      expect(intervals.pop(timeout: 5)).to eq(0.5)
+      poll = lambda do
+        ticks << true
+        expect(intervals.pop(timeout: 5)).to eq(0.5)
+      end
+      yield poll
+    ensure
+      worker&.kill&.join
     end
-  end
 
-  describe "background refresh error handling" do
-    it "logs a warning and keeps running when a refresh fails" do
-      call_count = 0
+    it "updates broker data after polling interval" do
       stub_request(:get, "http://localhost:9000/v2/brokers/tables?state=ONLINE")
-        .to_return do
-          call_count += 1
-          if call_count == 1
-            { status: 200, body: '{"t":[{"port":8000,"host":"h1","instanceName":"Broker_h1_8000"}]}' }
-          else
-            { status: 500, body: "error" }
-          end
-        end
+        .to_return({ status: 200, body: broker_response }, { status: 200, body: updated_response })
 
-      config = Pinot::ControllerConfig.new(controller_address: "localhost:9000", update_freq_ms: 200)
       sel = described_class.new(config)
+      with_refresh_worker(sel) do |poll|
+        expect(sel.select_broker("baseballStats")).to eq "host1:8000"
+        poll.call
+        expect(sel.select_broker("baseballStats")).to eq "host2:8000"
+      end
+    end
 
-      log_messages = []
-      test_logger = Logger.new(StringIO.new)
-      test_logger.formatter = proc { |_sev, _dt, _prog, msg|
-        log_messages << msg
-        ""
-      }
-      sel.instance_variable_set(:@logger, test_logger)
+    it "logs a warning and keeps running when a refresh fails" do
+      stub_request(:get, "http://localhost:9000/v2/brokers/tables?state=ONLINE")
+        .to_return({ status: 200, body: broker_response }, { status: 500, body: "error" },
+                   { status: 200, body: updated_response })
 
-      sel.init
-      sleep 0.5
-
-      expect(log_messages.any? { |m| m.include?("refresh failed") || m.include?("HTTP") }).to be true
+      log = StringIO.new
+      sel = described_class.new(config, logger: Logger.new(log))
+      with_refresh_worker(sel) do |poll|
+        poll.call
+        expect(log.string).to include("refresh failed", "500")
+        expect(sel.select_broker("baseballStats")).to eq "host1:8000"
+        poll.call
+        expect(sel.select_broker("baseballStats")).to eq "host2:8000"
+      end
     end
   end
 
@@ -167,6 +170,7 @@ RSpec.describe Pinot::ControllerBasedBrokerSelector do
 
       config = Pinot::ControllerConfig.new(controller_address: "localhost:9000")
       sel = described_class.new(config)
+      allow(sel).to receive(:start_background_refresh)
       sel.init
 
       expect(sel.select_broker("myTable")).to eq "newhost:7777"
