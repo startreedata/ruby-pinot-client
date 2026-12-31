@@ -22,6 +22,27 @@ RSpec.describe "Pinot factory methods" do
   end
 
   describe "Pinot.from_controller" do
+    it "stops the factory HTTP client's reaper when controller discovery fails" do
+      stub_request(:get, "http://localhost:9000/v2/brokers/tables?state=ONLINE")
+        .to_return(status: 503)
+      client = Pinot::HttpClient.new
+      reaper = client.instance_variable_get(:@reaper)
+      allow(Pinot::HttpClient).to receive(:new).and_return(client)
+
+      expect { Pinot.from_controller("localhost:9000") }.to raise_error(Pinot::TransportError, /503/)
+      expect(reaper.join(2)).to be(reaper)
+    ensure
+      client&.close
+    end
+
+    it "leaves a caller-supplied HTTP client open when controller discovery fails" do
+      client = instance_double(Pinot::HttpClient, close: nil)
+      allow(client).to receive(:get).and_raise(Errno::ECONNREFUSED)
+
+      expect { Pinot.from_controller("localhost:9000", http_client: client) }.to raise_error(Errno::ECONNREFUSED)
+      expect(client).not_to have_received(:close)
+    end
+
     it "returns a Connection with ControllerBasedBrokerSelector" do
       stub_request(:get, "http://localhost:9000/v2/brokers/tables?state=ONLINE")
         .to_return(status: 200, body: '{"baseballStats":[{"port":8000,"host":"h1","instanceName":"Broker_h1_8000"}]}')
