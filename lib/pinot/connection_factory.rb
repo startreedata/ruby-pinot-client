@@ -112,6 +112,10 @@ module Pinot
 
     selector.init
     conn
+  rescue StandardError
+    # Failed setup leaves no connection through which to release the factory's HTTP client.
+    inner&.close unless http_client
+    raise
   end
 
   def self.build_http_client(config)
