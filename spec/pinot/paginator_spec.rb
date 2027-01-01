@@ -200,7 +200,10 @@ RSpec.describe Pinot::Paginator do
       stub_request(:get, "http://#{broker}/responseStore/#{request_id}/results?offset=2&numRows=2")
         .to_return(status: 200, body: "ProcessingException")
 
+      delete_stub = stub_request(:delete, "http://#{broker}/responseStore/#{request_id}")
+
       expect { build_paginator.each_page {} }.to raise_error(Pinot::TransportError)
+      expect(delete_stub).to have_been_requested.once
     end
 
     it "raises TransportError when a fetch page returns non-200" do
@@ -210,7 +213,11 @@ RSpec.describe Pinot::Paginator do
       stub_request(:get, "http://#{broker}/responseStore/#{request_id}/results?offset=2&numRows=2")
         .to_return(status: 404, body: "not found")
 
+      delete_stub = stub_request(:delete, "http://#{broker}/responseStore/#{request_id}")
+                      .to_raise(Errno::ECONNRESET)
+
       expect { build_paginator.each_page {} }.to raise_error(Pinot::TransportError, /404/)
+      expect(delete_stub).to have_been_requested.once
     end
   end
 
@@ -260,6 +267,11 @@ RSpec.describe Pinot::Paginator do
 
     it "supports .to_a" do
       expect(pager.to_a.size).to eq 3
+    end
+
+    it "releases the cursor when first stops iteration early" do
+      expect(pager.first.last).to eq "a"
+      expect(a_request(:delete, "http://#{broker}/responseStore/#{request_id}")).to have_been_made.once
     end
 
     it "supports .count" do
