@@ -29,8 +29,8 @@ module Pinot
   #
   # == Cursor lifecycle
   #
-  # The cursor is deleted from the broker automatically after the last page is
-  # consumed. Call #delete explicitly for early cleanup (e.g. break out of loop).
+  # The cursor is deleted when iteration finishes, including on break or error.
+  # Call #delete explicitly if you abandon a suspended Enumerator.
   # DELETE failures are swallowed — cursors expire naturally on the broker side.
   #
   # == Protocol
@@ -63,7 +63,7 @@ module Pinot
 
       # Submit the query and get the first page + cursor metadata
       first = submit_cursor
-      return delete if first.result_table.nil? || first.result_table.rows.empty?
+      return if first.result_table.nil? || first.result_table.rows.empty?
 
       # Capture progress before the caller can modify the page's rows.
       fetched = first.num_rows || first.result_table.row_count
@@ -80,8 +80,8 @@ module Pinot
         fetched += row_count
         break if row_count < @page_size
       end
-
-      delete
+    ensure
+      delete if first
     end
 
     # Yields each row Array across all pages. Returns an Enumerator without a block.
