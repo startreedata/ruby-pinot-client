@@ -204,6 +204,8 @@ module Pinot
 
     def self.from_json(json_str)
       hash = JSON.parse(json_str)
+      raise TransportError, "expected a JSON object in the broker response" unless hash.is_a?(Hash)
+
       new(hash)
     end
 
