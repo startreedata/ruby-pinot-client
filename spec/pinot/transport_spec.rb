@@ -288,6 +288,19 @@ RSpec.describe Pinot::JsonHttpTransport do
   end
 
   describe "invalid JSON response" do
+    [nil, [], "ProcessingException"].each do |value|
+      it "raises TransportError for a top-level JSON #{value.class}" do
+        stub_request(:post, "http://#{broker}/query/sql")
+          .to_return(status: 200, body: JSON.generate(value))
+
+        transport = build_transport
+        req = Pinot::Request.new("sql", "q", false, false)
+        expect { transport.execute(broker, req) }.to raise_error(Pinot::TransportError, /JSON object/)
+      ensure
+        transport&.http_client&.close
+      end
+    end
+
     it "raises on non-JSON body" do
       stub_request(:post, "http://localhost:8000/query/sql")
         .to_return(status: 200, body: "ProcessingException", headers: { "Content-Type" => "application/json" })
